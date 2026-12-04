@@ -1,12 +1,4 @@
-"""
-analysis_tasks.py
-Reusable functions and classes for the AI job market project.
-
-Member 1 (data and structure): load_data, inspect_data, clean_data,
-add_features, save_data, plot_salary_distribution.
-Member 2 (OOP): AnalysisTask, GroupComparison, CategorySummary.
-"""
-
+import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
@@ -336,6 +328,21 @@ def plot_category_salary(summary, countries=("United Kingdom", "United States"),
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.show()
 
+def plot_ai_share_heatmap(df, path="outputs/figures/fig3_ai_share_heatmap.png"):
+    """Figure 3: share of AI-related postings by category (rows) and country (columns)."""
+    share = df.pivot_table(values="is_ai_related", index="category",
+                           columns="country_name", aggfunc="mean") * 100
+    fig, ax = plt.subplots(figsize=(7, 8))
+    sns.heatmap(share, annot=True, fmt=".0f", cmap="YlGnBu", ax=ax,
+                cbar_kws={"label": "Share of AI-related postings (%)"})
+    ax.set_title("Share of AI-related job postings by category and country")
+    ax.set_xlabel("Country")
+    ax.set_ylabel("Job category")
+    fig.tight_layout()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return share
 
 def plot_ai_vs_nonai(medians, path="outputs/figures/ai_vs_nonai.png"):
     """Figure 4: median salary of AI and Non-AI jobs in each country.
@@ -355,3 +362,78 @@ def plot_ai_vs_nonai(medians, path="outputs/figures/ai_vs_nonai.png"):
     fig.tight_layout()
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.show()
+
+
+#-----------------------------------------------------------------------------------------------------
+#           Numpy calculations
+#-----------------------------------------------------------------------------------------------------
+def build_salary_array(df):
+    """2D array X with shape (n_jobs, 2).
+    Axis 0 = one job posting, axis 1 = [salary_min, salary_max]."""
+    needed = {"salary_min", "salary_max"}
+    missing = needed - set(df.columns)
+    if missing:
+        raise ValueError(f"Missing required columns: {sorted(missing)}")
+    if len(df) == 0:
+        raise ValueError("No data to convert to an array.")
+
+    X = df[["salary_min", "salary_max"]].to_numpy(dtype=float)
+    if np.isnan(X).any():
+        raise ValueError("NaN values found in salary columns; check cleaning.")
+    return X
+
+
+def salary_range_calculations(X):
+    """Two vectorized calculations.
+    Returns (salary_range, relative_range_percent)"""
+    salary_range = X[:, 1] - X[:, 0]                     # max - min
+    midpoint = (X[:, 0] + X[:, 1]) / 2
+    # zero midpoint would divide by zero -> NaN instead of crashing
+    relative = np.divide(salary_range, midpoint,
+                         out=np.full_like(salary_range, np.nan),
+                         where=midpoint > 0) * 100
+    return salary_range, relative
+
+
+def category_gap_matrix(df, country, value_col="salary_usd"):
+    """Matrix operation for ONE country.
+    M has shape (n_categories, 2): columns = [AI, Non-AI] average salary.
+    w = [1, -1].  M @ w gives AI minus Non-AI for each category, shape (n_categories,).
+    """
+    sub = df[df["country_name"] == country]
+    if sub.empty:
+        raise ValueError(f"No rows for country: {country}")
+
+    table = sub.pivot_table(values=value_col, index="category",
+                            columns="job_type", aggfunc="mean")
+    for group in ["AI", "Non-AI"]:
+        if group not in table.columns:
+            raise ValueError(f"{country} has no {group} jobs, cannot compare.")
+
+    table = table[["AI", "Non-AI"]]
+    complete = table.dropna()                      # categories that have BOTH groups
+    dropped = len(table) - len(complete)
+    if dropped:
+        print(f"{country}: {dropped} categories skipped (missing AI or Non-AI jobs).")
+
+    M = complete.to_numpy()                        # shape (n_categories, 2)
+    w = np.array([1, -1])                          # shape (2,)
+    gap = M @ w                                    # shape (n_categories,)
+
+    out = complete.copy()
+    out["gap_AI_minus_NonAI"] = gap
+    return M, w, out.sort_values("gap_AI_minus_NonAI", ascending=False)
+
+
+
+def gaps_for_all_countries(df):
+  """Run the matrix operation for every country."""
+  results = {}
+
+  for country in sorted(df["country_name"].unique()):
+    try:
+      results[country] = category_gap_matrix(df, country)[2]
+    except ValueError as e:
+      print(f"Skipping {country}: {e}")
+
+  return results
