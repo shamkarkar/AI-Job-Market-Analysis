@@ -242,10 +242,11 @@ class AnalysisTask:
 
 class GroupComparison(AnalysisTask):
     def __init__(self):
-        # Inhert the title attribute
+        # Inherit the title attribute
         super().__init__("Group Comparison")
 
     def run(self, data):
+        """Compare salaries of AI vs Non-AI jobs inside each country."""
         # 1. Chack the input
         needed = {"country_name", "job_type", "salary_usd"}
         missing = needed - set(data.columns)
@@ -253,6 +254,8 @@ class GroupComparison(AnalysisTask):
             raise ValueError(f"Missing columns : {missing}")
         if len(data) == 0:
             raise ValueError("No data to compare.")
+
+        data = data.dropna(subset=["salary_usd"])  # keep only jobs that have a salary
 
             # 2. we calcu the mean , counts , medians per country , one colum per jop type
         counts = pd.crosstab(data["country_name"], data["job_type"])
@@ -287,6 +290,8 @@ class CategorySummary(AnalysisTask):
         if len(data) == 0:
             raise ValueError("No data to summarize.")
 
+        data = data.dropna(subset=["salary_usd"])  # keep only jobs that have a salary
+
         # 2. One row per (country, category): number of jobs, mean and median salary
         summary = data.groupby(["country_name", "category"])["salary_usd"].agg(
             ["count", "mean", "median"])
@@ -306,3 +311,47 @@ class CategorySummary(AnalysisTask):
         # 5. sorted as Highest average salary first
         enough = enough.sort_values("mean", ascending=False)
         return {"summary": enough, "excluded": small}
+
+
+
+#----------------------------Figures-------------------------------------
+def plot_category_salary(summary, countries=("United Kingdom", "United States"),
+                         top_n=8, path="outputs/figures/category_salary.png"):
+    """Figure 2: average salary by job category, one colour per country."""
+    # keep only the countries we compare
+    summary = summary[summary["country_name"].isin(countries)]
+
+    # keep the categories with the most jobs so the chart stays readable
+    totals = summary.groupby("category")["count"].sum()
+    top_categories = totals.sort_values(ascending=False).head(top_n).index
+    shown = summary[summary["category"].isin(top_categories)]
+
+    fig, ax = plt.subplots(figsize=(9, 5))
+    sns.barplot(data=shown, x="mean", y="category", hue="country_name", ax=ax)
+    ax.set(title="Average salary by job category and country",
+           xlabel="Average annual salary (USD)",
+           ylabel="Job category")
+    ax.legend(title="Country")
+    fig.tight_layout()
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.show()
+
+
+def plot_ai_vs_nonai(medians, path="outputs/figures/ai_vs_nonai.png"):
+    """Figure 4: median salary of AI and Non-AI jobs in each country.
+
+    medians is the "median" table returned by GroupComparison
+    (one row per country, one column per job type).
+    """
+    # a country without one of the two job types cannot be compared
+    medians = medians.dropna()
+
+    fig, ax = plt.subplots(figsize=(7, 5))
+    medians.plot.bar(rot=0, ax=ax)
+    ax.set(title="Median salary: AI vs Non-AI jobs",
+           xlabel="Country",
+           ylabel="Median annual salary (USD)")
+    ax.legend(title="Job type")
+    fig.tight_layout()
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.show()
