@@ -84,6 +84,6 @@ and saves the figures in `outputs/figures/`.
 ## Team
 | Member | Responsibility |
 |---|---|
-| [Name 1] | Data loading, cleaning, derived attributes, Figure 1, documentation |
-| [Name 2] | Object-oriented design and analysis, Figures 2 and 4 |
-| [Name 3] | NumPy calculations, Figure 3, findings and recommendations |
+| [Hadeel mohammed] | Data loading, cleaning, derived attributes, Figure 1, documentation |
+| [Sham Ahmed Karkar] | Object-oriented design and analysis, Figures 2 and 4 |
+| [cerine Hanane Cheddad] | NumPy calculations, Figure 3, findings and recommendations |
