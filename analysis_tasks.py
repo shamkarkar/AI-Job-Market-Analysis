@@ -222,7 +222,7 @@ def plot_salary_distribution(df, countries=["United Kingdom", "United States"],
 
 
 # ---------------------------------------------------------------------------
-# Member 2: OOP classes (AnalysisTask, GroupComparison, CategorySummary)
+#  OOP classes (AnalysisTask, GroupComparison, CategorySummary)
 # ---------------------------------------------------------------------------
 
 class AnalysisTask:
