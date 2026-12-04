@@ -1,36 +1,36 @@
 """
 analysis_tasks.py
-Reusable functions for the AI job market project.
+Reusable functions and classes for the AI job market project.
 
 Member 1 (data and structure): load_data, inspect_data, clean_data,
-add_features, save_data.
-Member 2 adds the OOP classes (AnalysisTask, ...) at the bottom of this file.
+add_features, save_data, plot_salary_distribution.
+Member 2 (OOP): AnalysisTask, GroupComparison, CategorySummary.
 """
 
-import os
 import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
 
 # ---------------------------------------------------------------------------
 # Settings
 # ---------------------------------------------------------------------------
 
-# LIST: the columns the analysis cannot work without (order matters for display)
+# LIST: the columns the analysis cannot work without
 REQUIRED_COLUMNS = [
     "id", "title", "company", "category", "country_name", "currency",
     "salary_min", "salary_max", "salary_avg", "salary_is_predicted",
     "is_ai_related", "contract_type", "contract_time", "created_date",
 ]
 
-# LIST: columns we drop because the analysis does not use them
+# LIST: columns the analysis does not use
 UNUSED_COLUMNS = ["description", "created", "search_country"]
 
 # DICTIONARY: currency -> fixed exchange rate to USD.
-# ASSUMPTION: approximate rates, used only so salaries can be compared
-# on one scale. They are not official rates for a specific day.
+# ASSUMPTION: approximate rates, used only to compare salaries on one scale.
 RATES_TO_USD = {"USD": 1.0, "GBP": 1.27, "INR": 0.012}
 
 # DICTIONARY: currency -> smallest believable ANNUAL salary.
-# Values below this are hourly or daily rates entered by mistake (e.g. 13 GBP).
+# Smaller values are hourly or daily rates entered by mistake (e.g. 13 GBP).
 MIN_ANNUAL_SALARY = {"USD": 5000, "GBP": 5000, "INR": 50000}
 
 
@@ -39,23 +39,20 @@ MIN_ANNUAL_SALARY = {"USD": 5000, "GBP": 5000, "INR": 50000}
 # ---------------------------------------------------------------------------
 
 def load_data(path, required_columns=REQUIRED_COLUMNS):
-    """Read the CSV file and make sure the required columns exist.
-
-    Returns a DataFrame. Raises a clear error if the file or a column is missing.
-    """
-    if not os.path.exists(path):
+    """Read the CSV file and check that the required columns exist."""
+    try:
+        df = pd.read_csv(path)
+    except FileNotFoundError:
         raise FileNotFoundError(
-            f"Data file not found: '{path}'. Put raw.csv inside the data/ folder."
+            "Data file not found: " + path + ". Put raw.csv inside the data folder."
         )
 
-    df = pd.read_csv(path)
-
-    # SET: set difference gives the missing columns in one step
+    # SET: the set difference gives the missing columns in one step
     missing = set(required_columns) - set(df.columns)
-    if missing:
-        raise ValueError(f"Missing required columns: {sorted(missing)}")
+    if len(missing) > 0:
+        raise ValueError("Missing required columns: " + str(sorted(missing)))
 
-    print(f"Loaded {len(df)} rows and {df.shape[1]} columns from {path}")
+    print("Loaded", df.shape[0], "rows and", df.shape[1], "columns from", path)
     return df
 
 
@@ -66,7 +63,7 @@ def load_data(path, required_columns=REQUIRED_COLUMNS):
 def inspect_data(df):
     """Print shape, data types, missing values and duplicates.
 
-    Returns a dictionary with the main numbers so they can be reported.
+    Returns a dictionary with the main numbers.
     """
     missing_per_column = df.isna().sum()
     missing_per_column = missing_per_column[missing_per_column > 0]
@@ -74,9 +71,9 @@ def inspect_data(df):
     report = {
         "rows": df.shape[0],
         "columns": df.shape[1],
-        "missing_values": missing_per_column.to_dict(),
-        "duplicate_rows": int(df.duplicated().sum()),
-        "duplicate_ids": int(df["id"].duplicated().sum()),
+        "missing_values": missing_per_column,
+        "duplicate_rows": df.duplicated().sum(),
+        "duplicate_ids": df["id"].duplicated().sum(),
     }
 
     print("Shape:", df.shape)
@@ -84,8 +81,8 @@ def inspect_data(df):
     print("\nMissing values per column:\n", missing_per_column)
     print("\nFully duplicated rows:", report["duplicate_rows"])
     print("Duplicated job ids:", report["duplicate_ids"])
-    print("\nCurrencies:", df["currency"].value_counts().to_dict())
-    print("Salary range:", df["salary_avg"].min(), "to", df["salary_avg"].max())
+    print("\nJobs per currency:\n", df["currency"].value_counts())
+    print("\nSalary range:", df["salary_avg"].min(), "to", df["salary_avg"].max())
     return report
 
 
@@ -94,7 +91,11 @@ def inspect_data(df):
 # ---------------------------------------------------------------------------
 
 def clean_data(df):
-    """Apply the cleaning decisions and print how many rows each step removes.
+    """Apply the cleaning decisions and report the rows left after each step.
+
+    Rows with a missing salary are KEPT: they still count as job postings
+    (needed for the share of AI jobs), and pandas skips NaN in mean() and
+    median(), so they are left out of the salary analysis automatically.
 
     Returns (cleaned DataFrame, log) where log is a list of (step, rows_left).
     """
@@ -102,54 +103,53 @@ def clean_data(df):
     log = [("start", len(df))]
 
     # Step 1: drop columns the analysis does not use
-    df = df.drop(columns=[c for c in UNUSED_COLUMNS if c in df.columns])
+    df = df.drop(columns=UNUSED_COLUMNS)
 
-    # Step 2: tidy text columns (extra spaces)
+    # Step 2: remove extra spaces from text columns
     for col in ["title", "company", "category", "country_name", "currency"]:
-        df[col] = df[col].astype("string").str.strip()
+        df[col] = df[col].str.strip()
 
     # Step 3: remove exact duplicate rows and repeated job ids
     df = df.drop_duplicates()
-    df = df.drop_duplicates(subset="id")
+    df = df.drop_duplicates(subset=["id"])
     log.append(("remove exact duplicates", len(df)))
 
     # Step 4: remove re-posted ads (same title, company, location and salary)
     df = df.drop_duplicates(subset=["title", "company", "location", "salary_avg"])
     log.append(("remove re-posted ads", len(df)))
 
-    # Step 5: remove rows without a salary.
-    # We do NOT fill them with 0: zero would mean "unpaid", which is false.
-    df = df.dropna(subset=["salary_avg"])
-    log.append(("remove missing salary", len(df)))
-
-    # Step 6: remove invalid salaries (negative, min > max, or too small to be annual)
-    df = df[df["salary_avg"] > 0]
-    # salary_min = 0 means the employer gave no minimum, so the average
-    # (min + max) / 2 would be only half the real salary
-    df = df[df["salary_min"] > 0]
-    df = df[df["salary_min"] <= df["salary_max"]]
+    # Step 5: remove INVALID salaries, but keep rows with NO salary.
+    #  - salary_min = 0 means no minimum was given, so the average is half the real salary
+    #  - salary_min > salary_max is impossible
+    #  - values below a believable annual salary are hourly or daily rates
+    no_salary = df["salary_avg"].isna()
     min_allowed = df["currency"].map(MIN_ANNUAL_SALARY)
-    df = df[df["salary_avg"] >= min_allowed]
+    valid_salary = ((df["salary_min"] > 0)
+                    & (df["salary_min"] <= df["salary_max"])
+                    & (df["salary_avg"] >= min_allowed))
+    df = df[no_salary | valid_salary]
     log.append(("remove invalid salaries", len(df)))
 
-    # Step 7: missing categories become "unknown" (a real label, not a guess)
-    for col in ["contract_type", "contract_time", "company"]:
-        df[col] = df[col].fillna("unknown")
+    # Step 6: missing categories become "unknown" (a real label, not a guess).
+    # Missing salaries stay NaN: we do NOT fill them with 0, because 0 would mean "unpaid".
+    df = df.fillna({"contract_type": "unknown", "contract_time": "unknown",
+                    "company": "unknown"})
 
-    # Step 8: correct data types
-    df["created_date"] = pd.to_datetime(df["created_date"], errors="coerce")
+    # Step 7: correct data types
+    df["created_date"] = pd.to_datetime(df["created_date"])
     df["is_ai_related"] = df["is_ai_related"].astype(bool)
-    df["salary_is_predicted"] = df["salary_is_predicted"].astype(int)
 
-    if df.empty:
+    if len(df) == 0:
         raise ValueError("Cleaning removed every row. Check the cleaning rules.")
 
     df = df.reset_index(drop=True)
 
     print("Rows after each cleaning step:")
     for step, rows in log:
-        print(f"  {step:<28} {rows}")
-    print(f"Removed {log[0][1] - len(df)} rows in total; {len(df)} rows remain.")
+        print("  ", step, ":", rows)
+    print("Removed", log[0][1] - len(df), "rows in total;", len(df), "rows remain.")
+    print("Rows without a salary (kept, skipped in salary analysis):",
+          df["salary_avg"].isna().sum())
     return df, log
 
 
@@ -162,10 +162,10 @@ def add_features(df, rates=RATES_TO_USD):
     df = df.copy()
 
     unknown = set(df["currency"].unique()) - set(rates)
-    if unknown:
-        raise ValueError(f"No exchange rate for currency: {sorted(unknown)}")
+    if len(unknown) > 0:
+        raise ValueError("No exchange rate for currency: " + str(sorted(unknown)))
 
-    # Salary on one scale (USD) so countries can be compared
+    # Salary on one scale (USD) so countries can be compared (NaN stays NaN)
     df["salary_usd"] = (df["salary_avg"] * df["currency"].map(rates)).round(2)
 
     # Width of the advertised salary range
@@ -176,6 +176,7 @@ def add_features(df, rates=RATES_TO_USD):
 
     # Was the salary written by the employer or estimated by the website?
     df["salary_source"] = df["salary_is_predicted"].map({0: "Actual", 1: "Estimated"})
+    df.loc[df["salary_avg"].isna(), "salary_source"] = "No salary"
 
     # Year the job was posted
     df["posted_year"] = df["created_date"].dt.year
@@ -188,53 +189,42 @@ def add_features(df, rates=RATES_TO_USD):
 # ---------------------------------------------------------------------------
 
 def save_data(df, path="outputs/cleaned_data.csv"):
-    """Save the cleaned data and return the path."""
-    folder = os.path.dirname(path)
-    if folder:
-        os.makedirs(folder, exist_ok=True)
+    """Save the cleaned data without the row index and return the path."""
     df.to_csv(path, index=False)
-    print(f"Saved {len(df)} rows to {path}")
+    print("Saved", len(df), "rows to", path)
     return path
 
 
 # ---------------------------------------------------------------------------
-# 6. Figure 1: salary distribution
+# 6. Figure 1: salary distribution (one panel per country)
 # ---------------------------------------------------------------------------
 
-def plot_salary_distribution(df, countries=("United States", "United Kingdom"),
+def plot_salary_distribution(df, countries=["United Kingdom", "United States"],
                              path="outputs/figures/fig1_salary_distribution.png"):
-    """Histogram of annual salary (USD) for the chosen countries.
+    """Histogram of annual salary (USD), one panel per country.
 
     India is left out by default: only 17 jobs there have a salary.
     Saves the figure and returns its path.
     """
-    import matplotlib.pyplot as plt
-    import seaborn as sns
-
     data = df[df["country_name"].isin(countries)]
-    if data.empty:
-        raise ValueError(f"No rows for countries: {countries}")
+    data = data.dropna(subset=["salary_usd"])
+    if len(data) == 0:
+        raise ValueError("No salaries for countries: " + str(countries))
 
-    median = data["salary_usd"].median()
+    fig, axes = plt.subplots(1, len(countries), figsize=(11, 4))
 
-    fig, ax = plt.subplots(figsize=(9, 5))
-    sns.histplot(data=data, x="salary_usd", bins=40, color="#4C72B0", ax=ax)
-    ax.axvline(median, color="#C44E52", linestyle="--", linewidth=2,
-               label=f"Median = ${median:,.0f}")
+    for ax, country in zip(axes, countries):
+        country_data = data[data["country_name"] == country]
+        median = country_data["salary_usd"].median()
+        sns.histplot(data=country_data, x="salary_usd", bins=30, ax=ax)
+        ax.set(title=country + " (median: " + str(round(median)) + " USD)",
+               xlabel="Annual salary (USD)",
+               ylabel="Number of jobs")
 
-    ax.set_title("Distribution of advertised annual salaries (US and UK)")
-    ax.set_xlabel("Annual salary (USD)")
-    ax.set_ylabel("Number of jobs")
-    ax.xaxis.set_major_formatter(lambda x, _: f"${x/1000:,.0f}k")
-    ax.legend()
     fig.tight_layout()
-
-    folder = os.path.dirname(path)
-    if folder:
-        os.makedirs(folder, exist_ok=True)
-    fig.savefig(path, dpi=150)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.show()
-    print(f"Saved figure to {path}")
+    print("Saved figure to", path)
     return path
 
 
