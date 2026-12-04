@@ -1,4 +1,11 @@
+"""
+analysis_tasks.py
+Reusable functions and classes for the AI job market project.
 
+Member 1 (data and structure): load_data, inspect_data, clean_data,
+add_features, save_data, plot_salary_distribution.
+Member 2 (OOP): AnalysisTask, GroupComparison, CategorySummary.
+"""
 
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -222,7 +229,7 @@ def plot_salary_distribution(df, countries=["United Kingdom", "United States"],
 
 
 # ---------------------------------------------------------------------------
-#  OOP classes (AnalysisTask, GroupComparison, CategorySummary)
+# OOP classes (AnalysisTask, GroupComparison, CategorySummary)
 # ---------------------------------------------------------------------------
 
 class AnalysisTask:
