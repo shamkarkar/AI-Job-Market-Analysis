@@ -1,3 +1,5 @@
+import os
+
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -225,11 +227,14 @@ def plot_salary_distribution(df, countries=["United Kingdom", "United States"],
 # ---------------------------------------------------------------------------
 
 class AnalysisTask:
+    """Base class: every analysis task has a title and a run() method."""
+
     def __init__(self, title):
         self.title = title
 
     def run(self, data):
-        raise NotImplementedError("every title have his way in maltipication")
+        # each child class must write its own run()
+        raise NotImplementedError("Each analysis task must write its own run() method.")
 
 
 class GroupComparison(AnalysisTask):
@@ -239,17 +244,19 @@ class GroupComparison(AnalysisTask):
 
     def run(self, data):
         """Compare salaries of AI vs Non-AI jobs inside each country."""
-        # 1. Chack the input
+        # 1. Check the input
         needed = {"country_name", "job_type", "salary_usd"}
         missing = needed - set(data.columns)
         if missing:
-            raise ValueError(f"Missing columns : {missing}")
+            raise ValueError(f"Missing required columns: {sorted(missing)}")
         if len(data) == 0:
             raise ValueError("No data to compare.")
 
         data = data.dropna(subset=["salary_usd"])  # keep only jobs that have a salary
+        if len(data) == 0:
+            raise ValueError("No jobs with a salary to compare.")
 
-            # 2. we calcu the mean , counts , medians per country , one colum per jop type
+        # 2. Count, mean and median for each country, one column for each job type
         counts = pd.crosstab(data["country_name"], data["job_type"])
         means = pd.pivot_table(data, values="salary_usd", index="country_name",
                                columns="job_type", aggfunc="mean")
@@ -283,6 +290,8 @@ class CategorySummary(AnalysisTask):
             raise ValueError("No data to summarize.")
 
         data = data.dropna(subset=["salary_usd"])  # keep only jobs that have a salary
+        if len(data) == 0:
+            raise ValueError("No jobs with a salary to summarize.")
 
         # 2. One row per (country, category): number of jobs, mean and median salary
         summary = data.groupby(["country_name", "category"])["salary_usd"].agg(
@@ -293,20 +302,21 @@ class CategorySummary(AnalysisTask):
         enough = summary[summary["count"] >= self.min_jobs]
         small = summary[summary["count"] < self.min_jobs]
 
-        # 4. what was left out instead of hiding it
+        # 4. Say what was left out instead of hiding it
         if len(small) > 0:
             print(f"{len(small)} country-category groups have fewer than "
                   f"{self.min_jobs} jobs and were left out of the summary.")
         if len(enough) == 0:
             print(f"No group has at least {self.min_jobs} jobs.")
 
-        # 5. sorted as Highest average salary first
+        # 5. Sort so the highest average salary is first
         enough = enough.sort_values("mean", ascending=False)
         return {"summary": enough, "excluded": small}
 
 
-
-#----------------------------Figures-------------------------------------
+# ---------------------------------------------------------------------------
+# Figures 2 and 4
+# ---------------------------------------------------------------------------
 def plot_category_salary(summary, countries=("United Kingdom", "United States"),
                          top_n=8, path="outputs/figures/category_salary.png"):
     """Figure 2: average salary by job category, one colour per country."""
@@ -328,6 +338,11 @@ def plot_category_salary(summary, countries=("United Kingdom", "United States"),
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.show()
 
+
+# ---------------------------------------------------------------------------
+# Figure 3: share of AI jobs
+# ---------------------------------------------------------------------------
+
 def plot_ai_share_heatmap(df, path="outputs/figures/fig3_ai_share_heatmap.png"):
     """Figure 3: share of AI-related postings by category (rows) and country (columns)."""
     share = df.pivot_table(values="is_ai_related", index="category",
@@ -340,8 +355,8 @@ def plot_ai_share_heatmap(df, path="outputs/figures/fig3_ai_share_heatmap.png"):
     ax.set_ylabel("Job category")
     fig.tight_layout()
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    fig.savefig(path, dpi=150)
-    plt.close(fig)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.show()
     return share
 
 def plot_ai_vs_nonai(medians, path="outputs/figures/ai_vs_nonai.png"):
@@ -364,9 +379,9 @@ def plot_ai_vs_nonai(medians, path="outputs/figures/ai_vs_nonai.png"):
     plt.show()
 
 
-#-----------------------------------------------------------------------------------------------------
-#           Numpy calculations
-#-----------------------------------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# NumPy calculations
+# ---------------------------------------------------------------------------
 def build_salary_array(df):
     """2D array X with shape (n_jobs, 2).
     Axis 0 = one job posting, axis 1 = [salary_min, salary_max]."""
@@ -401,7 +416,7 @@ def category_gap_matrix(df, country, value_col="salary_usd"):
     w = [1, -1].  M @ w gives AI minus Non-AI for each category, shape (n_categories,).
     """
     sub = df[df["country_name"] == country]
-    if sub.empty:
+    if len(sub) == 0:
         raise ValueError(f"No rows for country: {country}")
 
     table = sub.pivot_table(values=value_col, index="category",
@@ -427,13 +442,13 @@ def category_gap_matrix(df, country, value_col="salary_usd"):
 
 
 def gaps_for_all_countries(df):
-  """Run the matrix operation for every country."""
-  results = {}
+    """Run the matrix operation for every country."""
+    results = {}
 
-  for country in sorted(df["country_name"].unique()):
-    try:
-      results[country] = category_gap_matrix(df, country)[2]
-    except ValueError as e:
-      print(f"Skipping {country}: {e}")
+    for country in sorted(df["country_name"].unique()):
+        try:
+            results[country] = category_gap_matrix(df, country)[2]
+        except ValueError as e:
+            print(f"Skipping {country}: {e}")
 
-  return results
+    return results
