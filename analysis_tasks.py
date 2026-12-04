@@ -45,7 +45,7 @@ def load_data(path, required_columns=REQUIRED_COLUMNS):
     """
     if not os.path.exists(path):
         raise FileNotFoundError(
-            f"Data file not found: '{path}'. Put the CSV inside the data/ folder."
+            f"Data file not found: '{path}'. Put raw.csv inside the data/ folder."
         )
 
     df = pd.read_csv(path)
@@ -124,6 +124,9 @@ def clean_data(df):
 
     # Step 6: remove invalid salaries (negative, min > max, or too small to be annual)
     df = df[df["salary_avg"] > 0]
+    # salary_min = 0 means the employer gave no minimum, so the average
+    # (min + max) / 2 would be only half the real salary
+    df = df[df["salary_min"] > 0]
     df = df[df["salary_min"] <= df["salary_max"]]
     min_allowed = df["currency"].map(MIN_ANNUAL_SALARY)
     df = df[df["salary_avg"] >= min_allowed]
@@ -184,7 +187,7 @@ def add_features(df, rates=RATES_TO_USD):
 # 5. Save
 # ---------------------------------------------------------------------------
 
-def save_data(df, path="data/cleaned_data.csv"):
+def save_data(df, path="outputs/cleaned_data.csv"):
     """Save the cleaned data and return the path."""
     folder = os.path.dirname(path)
     if folder:
@@ -195,7 +198,48 @@ def save_data(df, path="data/cleaned_data.csv"):
 
 
 # ---------------------------------------------------------------------------
+# 6. Figure 1: salary distribution
+# ---------------------------------------------------------------------------
 
+def plot_salary_distribution(df, countries=("United States", "United Kingdom"),
+                             path="outputs/figures/fig1_salary_distribution.png"):
+    """Histogram of annual salary (USD) for the chosen countries.
+
+    India is left out by default: only 17 jobs there have a salary.
+    Saves the figure and returns its path.
+    """
+    import matplotlib.pyplot as plt
+    import seaborn as sns
+
+    data = df[df["country_name"].isin(countries)]
+    if data.empty:
+        raise ValueError(f"No rows for countries: {countries}")
+
+    median = data["salary_usd"].median()
+
+    fig, ax = plt.subplots(figsize=(9, 5))
+    sns.histplot(data=data, x="salary_usd", bins=40, color="#4C72B0", ax=ax)
+    ax.axvline(median, color="#C44E52", linestyle="--", linewidth=2,
+               label=f"Median = ${median:,.0f}")
+
+    ax.set_title("Distribution of advertised annual salaries (US and UK)")
+    ax.set_xlabel("Annual salary (USD)")
+    ax.set_ylabel("Number of jobs")
+    ax.xaxis.set_major_formatter(lambda x, _: f"${x/1000:,.0f}k")
+    ax.legend()
+    fig.tight_layout()
+
+    folder = os.path.dirname(path)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    fig.savefig(path, dpi=150)
+    plt.show()
+    print(f"Saved figure to {path}")
+    return path
+
+
+# ---------------------------------------------------------------------------
+# Member 2: OOP classes (AnalysisTask, GroupComparison, CategorySummary)
 # ---------------------------------------------------------------------------
 
 class AnalysisTask:
