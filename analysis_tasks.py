@@ -410,7 +410,7 @@ def salary_range_calculations(X):
     return salary_range, relative
 
 
-def category_gap_matrix(df, country, value_col="salary_usd"):
+def category_gap_matrix(df, country, value_col="salary_usd", min_jobs=5):
     """Matrix operation for ONE country.
     M has shape (n_categories, 2): columns = [AI, Non-AI] average salary.
     w = [1, -1].  M @ w gives AI minus Non-AI for each category, shape (n_categories,).
@@ -426,10 +426,13 @@ def category_gap_matrix(df, country, value_col="salary_usd"):
             raise ValueError(f"{country} has no {group} jobs, cannot compare.")
 
     table = table[["AI", "Non-AI"]]
-    complete = table.dropna()                      # categories that have BOTH groups
+    counts = pd.crosstab(sub["category"], sub["job_type"],
+                         values=sub[value_col], aggfunc="count").fillna(0)
+    enough = counts.index[(counts[["AI", "Non-AI"]] >= min_jobs).all(axis=1)]
+    complete = table[table.index.isin(enough)]
     dropped = len(table) - len(complete)
     if dropped:
-        print(f"{country}: {dropped} categories skipped (missing AI or Non-AI jobs).")
+        print(f"{country}: {dropped} categories skipped ((fewer than {min_jobs} AI or Non-AI jobs with a salary).).")
 
     M = complete.to_numpy()                        # shape (n_categories, 2)
     w = np.array([1, -1])                          # shape (2,)
