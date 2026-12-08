@@ -315,7 +315,7 @@ class CategorySummary(AnalysisTask):
 
 
 # ---------------------------------------------------------------------------
-# Figures 2 and 4
+# Figures 2
 # ---------------------------------------------------------------------------
 def plot_category_salary(summary, countries=("United Kingdom", "United States"),
                          top_n=8, path="outputs/figures/category_salary.png"):
@@ -340,7 +340,7 @@ def plot_category_salary(summary, countries=("United Kingdom", "United States"),
 
 
 # ---------------------------------------------------------------------------
-# Figure 3: share of AI jobs
+# Figure 3 and 4
 # ---------------------------------------------------------------------------
 
 def plot_ai_share_heatmap(df, path="outputs/figures/fig3_ai_share_heatmap.png"):
